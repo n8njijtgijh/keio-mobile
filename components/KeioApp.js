@@ -69,8 +69,63 @@ const BOOKS = {
     { id:"s_keiobun", name:"慶應文 小論文過去問", phase:[2,3], rounds:2, cat:"過去問", own:true, how:"90分。読解→要約→論述。第三者添削。", status:"未着手" },
   ]}
 };
-const ALL_BOOKS = Object.values(BOOKS).flatMap(s => s.items);
-const findBook = (id) => ALL_BOOKS.find(b => b.id === id);
+// 予測変換用：有名参考書の候補DB（検索して即追加できる）
+const BOOK_SUGGESTIONS = {
+  english: [
+    { name:"ターゲット1900", cat:"単語", rounds:5 },
+    { name:"鉄壁", cat:"単語", rounds:4 },
+    { name:"速読英単語 必修編", cat:"単語", rounds:4 },
+    { name:"速読英単語 上級編", cat:"単語", rounds:3 },
+    { name:"単語王", cat:"単語", rounds:3 },
+    { name:"パス単 準1級", cat:"単語", rounds:5 },
+    { name:"Next Stage", cat:"文法", rounds:3 },
+    { name:"スクランブル", cat:"文法", rounds:3 },
+    { name:"英文法ポラリス", cat:"文法", rounds:3 },
+    { name:"全解説頻出英文法・語法問題1000", cat:"文法", rounds:2 },
+    { name:"基礎英文解釈の技術100", cat:"解釈", rounds:3 },
+    { name:"英文解釈の技術100", cat:"解釈", rounds:3 },
+    { name:"基本はここだ", cat:"解釈", rounds:3 },
+    { name:"透視図", cat:"解釈", rounds:2 },
+    { name:"やっておきたい英語長文500", cat:"長文", rounds:2 },
+    { name:"やっておきたい英語長文700", cat:"長文", rounds:2 },
+    { name:"やっておきたい英語長文1000", cat:"長文", rounds:2 },
+    { name:"The Rules 英語長文3", cat:"長文", rounds:2 },
+    { name:"The Rules 英語長文4", cat:"長文", rounds:2 },
+    { name:"ポラリス英語長文3", cat:"長文", rounds:2 },
+    { name:"リンガメタリカ", cat:"背景知識", rounds:2 },
+    { name:"解体英熟語", cat:"熟語", rounds:3 },
+    { name:"速読英熟語", cat:"熟語", rounds:3 },
+    { name:"構文把握のプラチカ", cat:"和訳", rounds:2 },
+    { name:"英文和訳演習", cat:"和訳", rounds:2 },
+    { name:"竹岡の英作文", cat:"英作文", rounds:2 },
+    { name:"東大 英語過去問", cat:"🔥上位", rounds:1 },
+    { name:"早稲田 英語過去問", cat:"過去問", rounds:2 },
+    { name:"青学 英語過去問", cat:"過去問", rounds:2 },
+    { name:"立教 英語過去問", cat:"過去問", rounds:2 },
+    { name:"法政 英語過去問", cat:"過去問", rounds:2 },
+  ],
+  history: [
+    { name:"金谷の日本史 なぜと流れ", cat:"通史", rounds:3 },
+    { name:"石川日本史B講義の実況中継", cat:"通史", rounds:3 },
+    { name:"日本史B一問一答(東進)", cat:"暗記→再生", rounds:5 },
+    { name:"日本史用語集", cat:"辞書", rounds:1 },
+    { name:"実力をつける日本史100題", cat:"演習", rounds:3 },
+    { name:"考える日本史論述", cat:"論述", rounds:3 },
+    { name:"日本史史料問題集", cat:"史料", rounds:2 },
+    { name:"日本史標準問題精講", cat:"演習", rounds:2 },
+    { name:"スピードマスター日本史", cat:"通史", rounds:3 },
+    { name:"早稲田 日本史過去問", cat:"🔥上位", rounds:1 },
+    { name:"共通テスト 日本史過去問", cat:"過去問", rounds:2 },
+  ],
+  essay: [
+    { name:"小論文を学ぶ", cat:"小論文", rounds:2 },
+    { name:"小論文の完全ネタ本", cat:"小論文", rounds:1 },
+    { name:"channel agora 小論文", cat:"小論文", rounds:2 },
+    { name:"慶應 小論文過去問", cat:"過去問", rounds:2 },
+  ],
+};
+
+const findBook = (id, customBooks=[]) => [...Object.values(BOOKS).flatMap(s => s.items), ...customBooks].find(b => b.id === id);
 const REVIEW_IV = [1, 3, 7, 14, 30];
 
 const SCHOOLS = [
@@ -145,25 +200,67 @@ function Ring({score,sz=90}){
 
 // ════════ 入力を持つタブは全てトップレベルコンポーネント（クラッシュ/フォーカス喪失防止）════════
 
-function StudyTab({ rounds, setRounds, logs, logStudy }) {
+function StudyTab({ rounds, setRounds, logs, logStudy, customBooks, setCustomBooks }) {
   const[subj,setSubj]=useState("english");
   const[sel,setSel]=useState("");
   const[amt,setAmt]=useState("");
   const[sc,setSc]=useState(3);
+  const[showAdd,setShowAdd]=useState(false);
+  const[query,setQuery]=useState("");
   const handle=()=>{if(!sel||!amt)return;logStudy(sel,+amt,sc);setSel("");setAmt("");setSc(3)};
   const incRound=(id)=>setRounds(p=>({...p,[id]:(p[id]||1)+1}));
+
+  // この科目の参考書（内蔵＋自分で追加）
+  const subjBooks=[...BOOKS[subj].items, ...customBooks.filter(b=>b.subj===subj)];
+
+  // 予測変換候補：内蔵候補DB＋手入力 から、まだ追加してないものを絞り込み
+  const existingNames=new Set([...BOOKS[subj].items.map(b=>b.name), ...customBooks.filter(b=>b.subj===subj).map(b=>b.name)]);
+  const suggestions=query.trim()===""? [] :
+    (BOOK_SUGGESTIONS[subj]||[]).filter(s=>s.name.includes(query)&&!existingNames.has(s.name)).slice(0,8);
+  const exactExists=[...existingNames].some(n=>n===query.trim());
+
+  const addBook=(name,cat,rds)=>{
+    const id="c_"+Date.now();
+    setCustomBooks(p=>[...p,{id,name,subj,cat:cat||"その他",rounds:rds||2,phase:[0,1,2,3],own:true,how:"自分で追加した参考書。",status:"追加済み"}]);
+    setSel(id); setQuery(""); setShowAdd(false);
+  };
+
   return <div style={{padding:"12px 14px"}}>
     <h2 style={{fontSize:15,fontWeight:900,marginBottom:10}}>📝 学習記録</h2>
-    <div style={{display:"flex",gap:5,marginBottom:10}}>{Object.entries(BOOKS).map(([k,v])=><button key={k} onClick={()=>setSubj(k)} style={{...btnSm(v.color),flex:1,background:subj===k?`${v.color}12`:"transparent",fontSize:10}}>{v.icon}{v.name}</button>)}</div>
+    <div style={{display:"flex",gap:5,marginBottom:10}}>{Object.entries(BOOKS).map(([k,v])=><button key={k} onClick={()=>{setSubj(k);setSel("");setShowAdd(false)}} style={{...btnSm(v.color),flex:1,background:subj===k?`${v.color}12`:"transparent",fontSize:10}}>{v.icon}{v.name}</button>)}</div>
     <div style={card}>
-      <select value={sel} onChange={e=>setSel(e.target.value)} style={{...inp,marginBottom:6}}>
-        <option value="">参考書を選択</option>
-        {BOOKS[subj].items.map(b=><option key={b.id} value={b.id}>{b.own?"📗":"🛒"} [{b.cat}] {b.name}</option>)}
-      </select>
-      {sel&&(()=>{const b=findBook(sel);if(!b)return null;const cr=rounds[sel]||1;return <div style={{background:"#0a0c14",borderRadius:6,padding:8,marginBottom:8,fontSize:10,color:C.sub,lineHeight:1.6,border:`1px solid ${C.bdr}`}}>
+      <div style={{display:"flex",gap:5,marginBottom:6}}>
+        <select value={sel} onChange={e=>setSel(e.target.value)} style={{...inp,flex:1}}>
+          <option value="">参考書を選択</option>
+          {subjBooks.map(b=><option key={b.id} value={b.id}>{b.own?"📗":"🛒"} [{b.cat}] {b.name}</option>)}
+        </select>
+        <button onClick={()=>setShowAdd(!showAdd)} style={{...btnSm(C.grn),padding:"0 12px",whiteSpace:"nowrap"}}>{showAdd?"×":"＋追加"}</button>
+      </div>
+
+      {/* 検索＋予測変換で追加 */}
+      {showAdd&&<div style={{background:"#0a0c14",borderRadius:6,padding:8,marginBottom:8,border:`1px solid ${C.grn}30`}}>
+        <div style={{fontSize:10,fontWeight:700,color:C.grn,marginBottom:5}}>🔍 参考書を検索して追加</div>
+        <input value={query} onChange={e=>setQuery(e.target.value)} placeholder="参考書名を入力（例: ターゲット）" style={{...inp,marginBottom:5}} autoFocus/>
+        {suggestions.map((s,i)=>(
+          <div key={i} onClick={()=>addBook(s.name,s.cat,s.rounds)} style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"7px 8px",borderRadius:5,cursor:"pointer",background:"#12151e",marginBottom:4}}>
+            <span style={{fontSize:11}}>{s.name} <span style={{...tag(C.sub),marginLeft:4}}>{s.cat}</span></span>
+            <span style={{fontSize:10,color:C.grn,fontWeight:700}}>＋追加</span>
+          </div>
+        ))}
+        {/* 候補に無ければ手入力で追加 */}
+        {query.trim()!==""&&!exactExists&&(
+          <div onClick={()=>addBook(query.trim(),"その他",2)} style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"7px 8px",borderRadius:5,cursor:"pointer",background:`${C.acc}15`,border:`1px dashed ${C.acc}50`}}>
+            <span style={{fontSize:11}}>「{query.trim()}」を新規追加</span>
+            <span style={{fontSize:10,color:C.acc,fontWeight:700}}>＋作成</span>
+          </div>
+        )}
+        {query.trim()!==""&&exactExists&&<div style={{fontSize:10,color:C.org,padding:"4px"}}>※その参考書は既に追加済み</div>}
+      </div>}
+
+      {sel&&(()=>{const b=findBook(sel,customBooks);if(!b)return null;const cr=rounds[sel]||1;const isCustom=customBooks.some(c=>c.id===sel);return <div style={{background:"#0a0c14",borderRadius:6,padding:8,marginBottom:8,fontSize:10,color:C.sub,lineHeight:1.6,border:`1px solid ${C.bdr}`}}>
         <div style={{display:"flex",justifyContent:"space-between",marginBottom:4}}><span style={{fontWeight:700,color:b.own?C.grn:C.org}}>{b.own?"📗 所有":"🛒 要購入"}</span><span style={{fontSize:9}}>現状: {b.status}</span></div>
         <span style={{fontWeight:700,color:C.pur}}>📖 </span>{b.how}
-        <div style={{marginTop:6,display:"flex",justifyContent:"space-between",alignItems:"center",borderTop:`1px solid ${C.bdr}`,paddingTop:6}}><span>周回: <span style={{color:cr>=b.rounds?C.grn:C.yel,fontWeight:800}}>{cr}周目</span>/目標{b.rounds}周</span><button onClick={()=>incRound(sel)} style={{...btnSm(C.grn),padding:"2px 8px",fontSize:9}}>+1周完了</button></div>
+        <div style={{marginTop:6,display:"flex",justifyContent:"space-between",alignItems:"center",borderTop:`1px solid ${C.bdr}`,paddingTop:6}}><span>周回: <span style={{color:cr>=b.rounds?C.grn:C.yel,fontWeight:800}}>{cr}周目</span>/目標{b.rounds}周</span><div style={{display:"flex",gap:4}}><button onClick={()=>incRound(sel)} style={{...btnSm(C.grn),padding:"2px 8px",fontSize:9}}>+1周完了</button>{isCustom&&<button onClick={()=>{if(confirm("この参考書を削除?")){setCustomBooks(p=>p.filter(c=>c.id!==sel));setSel("")}}} style={{...btnSm(C.red),padding:"2px 8px",fontSize:9}}>削除</button>}</div></div>
       </div>})()}
       <label style={{fontSize:9,color:C.sub}}>やった量（ページ/題数）</label>
       <input type="number" value={amt} onChange={e=>setAmt(e.target.value)} placeholder="例: 50" style={{...inp,marginBottom:6}}/>
@@ -171,11 +268,11 @@ function StudyTab({ rounds, setRounds, logs, logStudy }) {
       <div style={{display:"flex",gap:3,marginBottom:8}}>{[1,2,3,4,5].map(n=><button key={n} onClick={()=>setSc(n)} style={{flex:1,padding:"5px 0",borderRadius:5,border:sc===n?`2px solid ${C.acc}`:`1px solid ${C.bdr}`,background:sc===n?"#162040":C.card,fontSize:13,color:C.txt,cursor:"pointer"}}>{["😰","😕","🤔","😊","🔥"][n-1]}</button>)}</div>
       <button onClick={handle} style={btn()}>記録する</button>
     </div>
-    {logs.slice(-8).reverse().map(l=>{const b=findBook(l.bookId);return <div key={l.id} style={{...card,padding:"6px 10px",display:"flex",justifyContent:"space-between"}}><div><div style={{fontSize:11,fontWeight:600}}>{b?.name||"?"}</div><div style={{fontSize:9,color:C.sub}}>{l.amount} | {l.date}</div></div><span style={{fontSize:14}}>{["😰","😕","🤔","😊","🔥"][l.score-1]}</span></div>})}
+    {logs.slice(-8).reverse().map(l=>{const b=findBook(l.bookId,customBooks);return <div key={l.id} style={{...card,padding:"6px 10px",display:"flex",justifyContent:"space-between"}}><div><div style={{fontSize:11,fontWeight:600}}>{b?.name||"?"}</div><div style={{fontSize:9,color:C.sub}}>{l.amount} | {l.date}</div></div><span style={{fontSize:14}}>{["😰","😕","🤔","😊","🔥"][l.score-1]}</span></div>})}
   </div>;
 }
 
-function ReviewTab({ reviews, setReviews }) {
+function ReviewTab({ reviews, setReviews, customBooks }) {
   const pending=reviews.filter(r=>!r.completed&&r.reviewDate<=today()).sort((a,b)=>a.reviewDate.localeCompare(b.reviewDate));
   const upcoming=reviews.filter(r=>!r.completed&&r.reviewDate>today()).sort((a,b)=>a.reviewDate.localeCompare(b.reviewDate)).slice(0,10);
   const comp=(id)=>setReviews(p=>p.map(r=>r.id===id?{...r,completed:true,completedDate:today()}:r));
@@ -183,8 +280,8 @@ function ReviewTab({ reviews, setReviews }) {
     <h2 style={{fontSize:15,fontWeight:900,marginBottom:4}}>🔄 復習キュー</h2>
     <div style={{fontSize:10,color:C.sub,marginBottom:10}}>1日→3日→7日→14日→30日後。これが定着の鍵。</div>
     {pending.length===0?<div style={{...card,textAlign:"center",padding:18}}><div style={{fontSize:28}}>✅</div><div style={{fontSize:12,fontWeight:700,color:C.grn}}>全完了！1周で終わらせなかった、それが前回との違いだ。</div></div>:
-    <>{pending.map(r=>{const b=findBook(r.bookId);const ov=r.reviewDate<today();return <div key={r.id} style={{...card,border:ov?`1px solid ${C.red}40`:`1px solid ${C.bdr}`,display:"flex",justifyContent:"space-between",alignItems:"center"}}><div style={{flex:1}}><div style={{fontSize:11,fontWeight:600}}>{b?.name}</div><div style={{fontSize:9,color:C.sub}}>{r.amount} | {r.interval}日後</div>{ov&&<div style={{fontSize:9,color:C.red}}>⚠️{Math.abs(diffDays(r.reviewDate,today()))}日遅れ</div>}</div><button onClick={()=>comp(r.id)} style={btnSm(C.grn)}>完了✓</button></div>})}</>}
-    {upcoming.length>0&&<><div style={{fontSize:11,fontWeight:700,color:C.acc,marginTop:14,marginBottom:5}}>今後</div>{upcoming.map(r=>{const b=findBook(r.bookId);return <div key={r.id} style={{...card,padding:"5px 10px",opacity:.6}}><div style={{fontSize:10}}>{b?.name} {r.amount}</div><div style={{fontSize:8,color:C.sub}}>{r.reviewDate}</div></div>})}</>}
+    <>{pending.map(r=>{const b=findBook(r.bookId,customBooks);const ov=r.reviewDate<today();return <div key={r.id} style={{...card,border:ov?`1px solid ${C.red}40`:`1px solid ${C.bdr}`,display:"flex",justifyContent:"space-between",alignItems:"center"}}><div style={{flex:1}}><div style={{fontSize:11,fontWeight:600}}>{b?.name}</div><div style={{fontSize:9,color:C.sub}}>{r.amount} | {r.interval}日後</div>{ov&&<div style={{fontSize:9,color:C.red}}>⚠️{Math.abs(diffDays(r.reviewDate,today()))}日遅れ</div>}</div><button onClick={()=>comp(r.id)} style={btnSm(C.grn)}>完了✓</button></div>})}</>}
+    {upcoming.length>0&&<><div style={{fontSize:11,fontWeight:700,color:C.acc,marginTop:14,marginBottom:5}}>今後</div>{upcoming.map(r=>{const b=findBook(r.bookId,customBooks);return <div key={r.id} style={{...card,padding:"5px 10px",opacity:.6}}><div style={{fontSize:10}}>{b?.name} {r.amount}</div><div style={{fontSize:8,color:C.sub}}>{r.reviewDate}</div></div>})}</>}
   </div>;
 }
 
@@ -318,6 +415,7 @@ export default function KeioApp() {
   const [mockExams, setMockExams] = usePersist("kt5_mocks", []);
   const [mentalLog, setMentalLog] = usePersist("kt5_mental", []);
   const [rounds, setRounds] = usePersist("kt5_rounds", {});
+  const [customBooks, setCustomBooks] = usePersist("kt5_customBooks", []);
   const [eiken, setEiken] = usePersist("kt5_eiken", { target:"準1級", best:0, history:[] });
 
   const [tab, setTab] = useState("home");
@@ -329,8 +427,8 @@ export default function KeioApp() {
   const overdueR = reviews.filter(r => !r.completed && r.reviewDate < today());
   const todaysR = reviews.filter(r => !r.completed && r.reviewDate <= today());
   const todayL = logs.filter(l => l.date === today());
-  const engToday = todayL.some(l => BOOKS.english.items.some(b=>b.id===l.bookId));
-  const hisToday = todayL.some(l => BOOKS.history.items.some(b=>b.id===l.bookId));
+  const engToday = todayL.some(l => BOOKS.english.items.some(b=>b.id===l.bookId) || customBooks.some(b=>b.id===l.bookId&&b.subj==="english"));
+  const hisToday = todayL.some(l => BOOKS.history.items.some(b=>b.id===l.bookId) || customBooks.some(b=>b.id===l.bookId&&b.subj==="history"));
 
   const l30 = logs.filter(l => diffDays(l.date, today()) <= 30);
   const rDone = reviews.filter(r => r.completed).length;
@@ -368,7 +466,7 @@ export default function KeioApp() {
 
   // ── ホーム（入力なし→インラインでOK）──
   const renderHome = () => {
-    const quota = ALL_BOOKS.filter(b=>b.phase.includes(phase.id)&&(b.own||["暗記→再生","論述","史料","演習"].includes(b.cat))).slice(0,7);
+    const quota = [...Object.values(BOOKS).flatMap(s=>s.items), ...customBooks].filter(b=>(b.phase||[]).includes(phase.id)&&(b.own||["暗記→再生","論述","史料","演習"].includes(b.cat))).slice(0,7);
     const commuteT = SENSEI.commute(phase);
     return <div>
       <div style={{background:"linear-gradient(160deg,#090b12,#10131d)",padding:"14px 14px 12px",borderBottom:`1px solid ${C.bdr}`}}>
@@ -388,7 +486,7 @@ export default function KeioApp() {
         <div style={{display:"flex",gap:10,alignItems:"center",marginBottom:10}}><Ring score={confidence}/><div style={{flex:1,fontSize:10,color:C.sub,lineHeight:1.6}}><div style={{...tag(phase.color),marginBottom:4}}>{phase.name}</div><div>{SENSEI.motiv(confidence)}</div></div></div>
         <div style={{...card,border:`1px solid ${C.acc}20`}}>
           <div style={{fontSize:12,fontWeight:800,color:C.acc,marginBottom:6}}>📋 今日のノルマ（{phase.name}）</div>
-          {quota.map((b,i)=>{const done=todayL.some(l=>l.bookId===b.id);const isEng=BOOKS.english.items.includes(b);const isHis=BOOKS.history.items.includes(b);return <div key={i} style={{display:"flex",justifyContent:"space-between",padding:"3px 0",borderBottom:i<quota.length-1?`1px solid ${C.bdr}`:"none",fontSize:11}}><span style={{color:done?C.grn:C.txt}}>{done?"✅":"○"} {b.name}</span><span style={tag(isEng?C.acc:isHis?C.red:C.grn)}>{b.cat}</span></div>})}
+          {quota.map((b,i)=>{const done=todayL.some(l=>l.bookId===b.id);const isEng=BOOKS.english.items.includes(b)||b.subj==="english";const isHis=BOOKS.history.items.includes(b)||b.subj==="history";return <div key={i} style={{display:"flex",justifyContent:"space-between",padding:"3px 0",borderBottom:i<quota.length-1?`1px solid ${C.bdr}`:"none",fontSize:11}}><span style={{color:done?C.grn:C.txt}}>{done?"✅":"○"} {b.name}</span><span style={tag(isEng?C.acc:isHis?C.red:C.grn)}>{b.cat}</span></div>})}
           <button style={{...btn(),marginTop:8}} onClick={()=>setTab("study")}>記録する →</button>
         </div>
         {overdueR.length>0&&<div style={{...card,border:`1px solid ${C.red}40`}}><div style={{fontSize:12,fontWeight:800,color:C.red}}>⚠️ 復習{overdueR.length}件が期限切れ</div><button style={{...btn(C.red),marginTop:6}} onClick={()=>setTab("review")}>復習開始</button></div>}
@@ -402,8 +500,8 @@ export default function KeioApp() {
   return <div style={{minHeight:"100vh",background:C.bg,color:C.txt,fontFamily:"'Noto Sans JP',system-ui,sans-serif",maxWidth:480,margin:"0 auto",paddingBottom:72}}>
     {showTimer&&<Timer onClose={()=>setShowTimer(false)}/>}
     {tab==="home"&&renderHome()}
-    {tab==="study"&&<StudyTab rounds={rounds} setRounds={setRounds} logs={logs} logStudy={logStudy}/>}
-    {tab==="review"&&<ReviewTab reviews={reviews} setReviews={setReviews}/>}
+    {tab==="study"&&<StudyTab rounds={rounds} setRounds={setRounds} logs={logs} logStudy={logStudy} customBooks={customBooks} setCustomBooks={setCustomBooks}/>}
+    {tab==="review"&&<ReviewTab reviews={reviews} setReviews={setReviews} customBooks={customBooks}/>}
     {tab==="plan"&&<PlanTab rounds={rounds} logs={logs} bookInfo={bookInfo} setBookInfo={setBookInfo}/>}
     {tab==="schools"&&<SchoolsTab eiken={eiken} setEiken={setEiken}/>}
     {tab==="exam"&&<ExamTab examScores={examScores} setExamScores={setExamScores} mockExams={mockExams} setMockExams={setMockExams} openTimer={()=>setShowTimer(true)}/>}
