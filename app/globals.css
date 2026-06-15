@@ -1,0 +1,5 @@
+* { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { background: #07080c; color: #dfe4ed; font-family: 'Noto Sans JP','Hiragino Sans',system-ui,sans-serif; overflow-x: hidden; -webkit-font-smoothing: antialiased; overscroll-behavior-y: none; }
+input, select, button, textarea { font-family: inherit; font-size: 16px; }
+input:focus, select:focus { outline: 1px solid #5b8af5; }
+::-webkit-scrollbar { width: 0; }
